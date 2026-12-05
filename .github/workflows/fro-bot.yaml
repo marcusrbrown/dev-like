@@ -204,6 +204,7 @@ jobs:
           github-token: ${{ secrets.FRO_BOT_PAT }}
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
+          systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           # Model by kind of work. The tiers are mutually exclusive and each carries its own
           # FRO_BOT_MODEL fallback: `true && ''` is falsy, so a bare tier would fall through to
           # the next tier instead of the fallback.
