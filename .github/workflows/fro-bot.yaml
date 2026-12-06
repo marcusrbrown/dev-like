@@ -170,24 +170,59 @@ jobs:
         )
       )
     steps:
+      # issue_comment has no pull_request payload, so this step skips fork heads (output `skip`)
+      # and outputs the same-repo PR head SHA that the checkout and trusted-head-sha use. Unknown
+      # fork metadata or a failed lookup still fails the run so report-failure sees it; every
+      # later step is gated on `skip`.
+      - name: Refuse fork PR heads from comment triggers
+        id: prehead
+        if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+        env:
+          GH_TOKEN: ${{ secrets.FRO_BOT_PAT }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          pr_json=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")
+          is_fork=$(printf '%s' "$pr_json" | jq -r 'if .head.repo.fork == null then "unknown" else (.head.repo.fork | tostring) end')
+          if [ "$is_fork" = "true" ]; then
+            echo "::notice::Skipping fork PR head from comment trigger (PR #${PR_NUMBER})."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$is_fork" != "false" ]; then
+            echo "::error::Refusing to check out fork PR head from comment trigger (PR #${PR_NUMBER}, fork=${is_fork})."
+            exit 1
+          fi
+          sha=""
+          if [ "$(printf '%s' "$pr_json" | jq -r '.head.repo.full_name // empty')" = "${REPO}" ]; then
+            sha=$(printf '%s' "$pr_json" | jq -r '.head.sha // empty')
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
+        if: steps.prehead.outputs.skip != 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: >-
             ${{
-              github.event_name == 'pull_request_review_comment' && github.event.pull_request.head.ref || github.ref
+              steps.prehead.outputs.sha ||
+              github.event_name == 'pull_request_review_comment' && github.event.pull_request.head.ref ||
+              github.ref
             }}
           fetch-depth: 0
           persist-credentials: false
           token: ${{ secrets.FRO_BOT_PAT }}
 
       - name: Setup Bun
+        if: steps.prehead.outputs.skip != 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Install dependencies
+        if: steps.prehead.outputs.skip != 'true'
         run: bun install --frozen-lockfile --ignore-scripts
 
       - name: Run Fro Bot
+        if: steps.prehead.outputs.skip != 'true'
         uses: fro-bot/agent@4f5f8bbcd9659c14729a12204f4a13815eae5c99 # v0.162.0
         env:
           OPENCODE_PROMPT_ARTIFACT: 'true'
@@ -203,6 +238,7 @@ jobs:
         with:
           github-token: ${{ secrets.FRO_BOT_PAT }}
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
+          trusted-head-sha: ${{ steps.prehead.outputs.sha }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           # Model by kind of work. The tiers are mutually exclusive and each carries its own
