@@ -170,12 +170,8 @@ jobs:
         )
       )
     steps:
-      # `github.event.pull_request` is null on issue_comment even when the issue is a PR, so
-      # the job-level gate cannot see the fork bit; this step is the fork guard for that path.
-      # It also resolves the same-repository PR head SHA (output `sha`, empty otherwise) that
-      # the checkout uses and that anchors the action's brokered push. The action reads it as
-      # the PR head captured before the agent runs, and the push is admitted only for an
-      # issue_comment on a same-repository PR, so no other event needs a value.
+      # issue_comment has no pull_request payload, so this step refuses fork heads and outputs
+      # the same-repo PR head SHA that the checkout and trusted-head-sha use.
       - name: Refuse fork PR heads from comment triggers
         id: prehead
         if: github.event_name == 'issue_comment' && github.event.issue.pull_request
