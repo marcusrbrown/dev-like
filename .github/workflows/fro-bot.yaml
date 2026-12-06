@@ -170,12 +170,40 @@ jobs:
         )
       )
     steps:
+      # `github.event.pull_request` is null on issue_comment even when the issue is a PR, so
+      # the job-level gate cannot see the fork bit; this step is the fork guard for that path.
+      # It also resolves the same-repository PR head SHA (output `sha`, empty otherwise) that
+      # the checkout uses and that anchors the action's brokered push. The action reads it as
+      # the PR head captured before the agent runs, and the push is admitted only for an
+      # issue_comment on a same-repository PR, so no other event needs a value.
+      - name: Refuse fork PR heads from comment triggers
+        id: prehead
+        if: github.event_name == 'issue_comment' && github.event.issue.pull_request
+        env:
+          GH_TOKEN: ${{ secrets.FRO_BOT_PAT }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          pr_json=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}")
+          is_fork=$(printf '%s' "$pr_json" | jq -r 'if .head.repo.fork == null then "unknown" else (.head.repo.fork | tostring) end')
+          if [ "$is_fork" != "false" ]; then
+            echo "::error::Refusing to check out fork PR head from comment trigger (PR #${PR_NUMBER}, fork=${is_fork})."
+            exit 1
+          fi
+          sha=""
+          if [ "$(printf '%s' "$pr_json" | jq -r '.head.repo.full_name // empty')" = "${REPO}" ]; then
+            sha=$(printf '%s' "$pr_json" | jq -r '.head.sha // empty')
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: >-
             ${{
-              github.event_name == 'pull_request_review_comment' && github.event.pull_request.head.ref || github.ref
+              steps.prehead.outputs.sha ||
+              github.event_name == 'pull_request_review_comment' && github.event.pull_request.head.ref ||
+              github.ref
             }}
           fetch-depth: 0
           persist-credentials: false
@@ -203,6 +231,7 @@ jobs:
         with:
           github-token: ${{ secrets.FRO_BOT_PAT }}
           auth-json: ${{ secrets.OPENCODE_AUTH_JSON }}
+          trusted-head-sha: ${{ steps.prehead.outputs.sha }}
           opencode-config: ${{ secrets.OPENCODE_CONFIG }}
           systematic-config: ${{ vars.FRO_BOT_SYSTEMATIC_CONFIG }}
           # Model by kind of work. The tiers are mutually exclusive and each carries its own
