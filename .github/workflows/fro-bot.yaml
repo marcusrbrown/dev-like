@@ -248,10 +248,22 @@ jobs:
           trace-headers: 'Authorization: Bearer ${{ secrets.FRO_BOT_TRACE_TOKEN }}'
           timeout: '2700000' # 45 minutes
 
+  # Runs on a fresh runner so nothing the agent job leaves behind (gh config, GITHUB_ENV,
+  # GITHUB_PATH, the workspace) reaches this step. The rolling issue needs only issue
+  # read/write on this repository, so the job's own token with `issues: write` suffices
+  # and FRO_BOT_PAT stays out of this job.
+  report-failure:
+    name: Report failure to rolling issue
+    needs: fro-bot
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    if: always() && (needs.fro-bot.result == 'failure' || needs.fro-bot.result == 'cancelled')
+    steps:
       - name: Report failure to rolling issue
-        if: always() && (failure() || cancelled())
         env:
-          GH_TOKEN: ${{ secrets.FRO_BOT_PAT }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           repo="${{ github.repository }}"
