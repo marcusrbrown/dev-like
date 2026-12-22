@@ -91,7 +91,7 @@ jobs:
       pull-requests: write
     steps:
       - id: get-app-token
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        uses: actions/create-github-app-token@<full-commit-sha> # Use the current pin from release.yaml.
         with:
           app-id: ${{ secrets.APPLICATION_ID }}
           private-key: ${{ secrets.APPLICATION_PRIVATE_KEY }}
